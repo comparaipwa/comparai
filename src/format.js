@@ -1,8 +1,8 @@
 export const SOURCES = {
-  mercadolivre: { label: "Mercado Livre" },
-  amazon: { label: "Amazon" },
-  shopee: { label: "Shopee" },
-  aliexpress: { label: "AliExpress" },
+  mercadolivre: { label: "Mercado Livre", em: "no" },
+  amazon: { label: "Amazon", em: "na" },
+  shopee: { label: "Shopee", em: "na" },
+  aliexpress: { label: "AliExpress", em: "no" },
 };
 
 const priceFormatters = new Map();
@@ -39,5 +39,23 @@ export function safeHref(value) {
     return url.protocol === "https:" || url.protocol === "http:" ? url.href : null;
   } catch {
     return null;
+  }
+}
+
+/** Página de busca da própria loja para o termo (abre em nova aba). */
+export function storeSearchUrl(source, query) {
+  const q = encodeURIComponent(query.trim());
+  const dashed = query.trim().split(/\s+/).map(encodeURIComponent).join("-");
+  switch (source) {
+    case "mercadolivre":
+      return `https://lista.mercadolivre.com.br/${dashed}`;
+    case "amazon":
+      return `https://www.amazon.com.br/s?k=${q}`;
+    case "shopee":
+      return `https://shopee.com.br/search?keyword=${q}`;
+    case "aliexpress":
+      return `https://pt.aliexpress.com/wholesale?SearchText=${q}`;
+    default:
+      return null;
   }
 }

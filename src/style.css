@@ -334,3 +334,27 @@ body {
 }
 
 [hidden] { display: none !important; }
+
+/* Botões "Buscar na loja" (lojas sem preços no app) */
+.store-search {
+  grid-column: 1 / -1;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+.store-search__title { margin: 0 0 2px; font-weight: 800; }
+.store-search__hint { margin: 0 0 12px; font-size: 0.85rem; color: var(--muted); }
+.store-search__buttons { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+@media (min-width: 600px) { .store-search__buttons { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+.store-button {
+  display: flex; align-items: center; justify-content: center; text-align: center;
+  min-height: 44px; padding: 8px 10px; border-radius: 10px;
+  font-weight: 700; font-size: 0.9rem; text-decoration: none;
+}
+.store-button:hover { filter: brightness(1.08); }
+.store-button:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+.store-button--mercadolivre { background: #ffe600; color: #2d3277; }
+.store-button--amazon { background: #232f3e; color: #ff9900; }
+.store-button--shopee { background: #ee4d2d; color: #fff; }
+.store-button--aliexpress { background: #b3121e; color: #fff; }

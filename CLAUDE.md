@@ -17,6 +17,6 @@ Public PWA (GitHub repo `comparaipwa/comparai`; local folder `pwa-buscador-front
 
 - `src/services/api.js` is the only module that talks to the backend. The response contract (`query`, `cached`, `updatedAt`, `expiresAt`, `sources{status,count,message}`, `products[]` as `NormalizedProduct`) is defined by the backend's `search-products/index.ts`. Change both repos together.
 - `src/main.js` holds one `state` object and re-renders by rebuilding DOM nodes with the `el()` helper. API data must go through `textContent`/attributes (never `innerHTML`), and links go through `safeHref()`. Offer links use `target="_blank" rel="noopener noreferrer"`.
-- Per-store problems come from `sources[store].status` (`ok` with count 0 / `mock` / `unavailable` / `error`) and show as notices. They never block the other stores' results.
+- Per-store problems come from `sources[store].status` and show as notices; they never block the other stores' results. Mock products (`isMock`) are never shown: every store with no real products gets a "Buscar no/na <loja>" button (`storeSearchUrl()` in `src/format.js`) that opens the store's own search in a new tab.
 - The search term lives in `?q=` (pushState/popstate), so searches can be shared and reloaded.
 - `public/service-worker.js` caches only same-origin shell files. On install it also reads `index.html` to precache the hashed `assets/*.js|css`. Bump `CACHE_VERSION` when changing it. `base: "./"` in `vite.config.js` keeps every path relative for subfolder hosting.

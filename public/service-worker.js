@@ -2,7 +2,7 @@
 // As buscas (Edge Function, outro domínio) e as imagens das lojas NÃO são cacheadas.
 // Ao mudar este arquivo, aumente CACHE_VERSION para limpar o cache antigo.
 
-const CACHE_VERSION = "v2";
+const CACHE_VERSION = "v3";
 const CACHE_NAME = `comparai-shell-${CACHE_VERSION}`;
 
 const scope = new URL(self.registration.scope);

@@ -1,6 +1,6 @@
 import "./style.css";
 import { ApiError, isApiConfigured, searchProducts } from "./services/api.js";
-import { SOURCES, formatDateTime, formatPrice, formatTime, safeHref } from "./format.js";
+import { SOURCES, formatDateTime, formatPrice, formatTime, safeHref, storeSearchUrl } from "./format.js";
 
 const $ = (id) => document.getElementById(id);
 const form = $("search-form");
@@ -89,9 +89,23 @@ async function runSearch(rawQuery, { updateUrl = true } = {}) {
   }
 }
 
+/** Produtos de verdade (os de exemplo das lojas sem credenciais ficam de fora). */
+function realProducts() {
+  return (state.data?.products ?? []).filter((p) => !p.isMock);
+}
+
+/** Lojas sem nenhum produto de verdade nesta busca: ganham o botão "Buscar na loja". */
+function storesToSearch() {
+  if (!state.data) return [];
+  const withProducts = new Set(realProducts().map((p) => p.source));
+  return Object.keys(SOURCES).filter(
+    (s) => !withProducts.has(s) && (state.filter === "all" || state.filter === s),
+  );
+}
+
 function visibleProducts() {
   if (!state.data) return [];
-  const list = state.data.products.filter((p) => state.filter === "all" || p.source === state.filter);
+  const list = realProducts().filter((p) => state.filter === "all" || p.source === state.filter);
   const dir = state.sort === "desc" ? -1 : 1;
   // Itens sem preço vão sempre para o fim.
   return list.sort((a, b) => {
@@ -110,7 +124,7 @@ function visibleProducts() {
 function render() {
   const hasSearch = state.loading || state.data || state.error;
   emptyEl.hidden = Boolean(hasSearch);
-  toolbar.hidden = !state.data || state.loading;
+  toolbar.hidden = !state.data || state.loading || realProducts().length === 0;
   resultsEl.setAttribute("aria-busy", String(state.loading));
 
   renderFilters();
@@ -121,8 +135,9 @@ function render() {
 
 function renderFilters() {
   if (!state.data) return filtersEl.replaceChildren();
-  const counts = { all: state.data.products.length };
-  for (const p of state.data.products) counts[p.source] = (counts[p.source] ?? 0) + 1;
+  const products = realProducts();
+  const counts = { all: products.length };
+  for (const p of products) counts[p.source] = (counts[p.source] ?? 0) + 1;
 
   const options = [["all", "Todos"], ...Object.entries(SOURCES).map(([k, v]) => [k, v.label])];
   filtersEl.replaceChildren(
@@ -146,7 +161,6 @@ function renderFilters() {
 const STATUS_TEXT = {
   error: (name) => `Não foi possível consultar ${name} agora. Os resultados das outras lojas continuam abaixo.`,
   unavailable: (name) => `${name} está indisponível no momento.`,
-  mock: (name) => `${name}: exibindo dados de exemplo (loja ainda não configurada).`,
   empty: (name) => `Nenhum resultado em ${name} para esta busca.`,
 };
 
@@ -172,7 +186,6 @@ function renderNotices() {
   }
 
   if (state.data && !state.loading) {
-    const mockNames = [];
     const aiNames = [];
     const aiEmpty = [];
     let aiLimit = false;
@@ -184,10 +197,9 @@ function renderNotices() {
       if (state.filter !== "all" && state.filter !== source) continue;
       let kind = null;
       if (info.status === "mock") {
-        mockNames.push(name);
         if ((info.message ?? "").startsWith("Limite diário")) aiLimit = true;
       } else if (info.status === "ai") (info.count > 0 ? aiNames : aiEmpty).push(name);
-      else if (info.status === "error" || info.status === "unavailable") kind = info.status;
+      else if (info.status === "error") kind = info.status;
       else if (info.status === "ok" && info.count === 0) kind = "empty";
       if (!kind) continue;
       const tone = kind === "error" ? "warn" : "info";
@@ -213,18 +225,6 @@ function renderNotices() {
         }),
       );
     }
-    // Lojas sem credenciais viram um único aviso, em vez de um por loja.
-    if (mockNames.length > 1) {
-      const list = `${mockNames.slice(0, -1).join(", ")} e ${mockNames.at(-1)}`;
-      notices.push(
-        el("div", {
-          class: "banner banner--info",
-          text: `${list}: exibindo dados de exemplo (lojas ainda não configuradas).`,
-        }),
-      );
-    } else if (mockNames.length === 1) {
-      notices.push(el("div", { class: "banner banner--info", text: STATUS_TEXT.mock(mockNames[0]) }));
-    }
   }
 
   if (state.data?.searchSuggestionsHtml && !state.loading) {
@@ -248,9 +248,10 @@ function renderMeta() {
   }
   const count = visibleProducts().length;
   const when = formatTime(state.data.updatedAt);
-  metaEl.textContent =
-    `${count} ${count === 1 ? "oferta" : "ofertas"} para "${state.data.query}"` +
-    (when ? ` · preços consultados às ${when}` : "");
+  metaEl.textContent = count
+    ? `${count} ${count === 1 ? "oferta" : "ofertas"} para "${state.data.query}"` +
+      (when ? ` · preços consultados às ${when}` : "")
+    : `Resultados para "${state.data.query}"`;
   metaEl.hidden = false;
 }
 
@@ -265,7 +266,8 @@ function renderResults() {
   }
 
   const products = visibleProducts();
-  if (products.length === 0) {
+  const panel = storeSearchPanel(products.length > 0);
+  if (products.length === 0 && !panel) {
     resultsEl.replaceChildren(
       el("div", { class: "no-results" }, [
         el("p", { class: "empty__title", text: "Nenhuma oferta encontrada" }),
@@ -274,7 +276,38 @@ function renderResults() {
     );
     return;
   }
-  resultsEl.replaceChildren(...products.map(productCard));
+  resultsEl.replaceChildren(...[panel, ...products.map(productCard)].filter(Boolean));
+}
+
+/** Botões que abrem a busca da própria loja, para as lojas sem preços aqui. */
+function storeSearchPanel(hasProducts) {
+  const stores = storesToSearch();
+  if (!stores.length) return null;
+  return el("section", { class: "store-search", "aria-label": "Buscar direto nas lojas" }, [
+    el("p", { class: "store-search__title", text: `Ver "${state.data.query}" direto nas lojas` }),
+    el("p", {
+      class: "store-search__hint",
+      text: hasProducts
+        ? "Estas lojas ainda não têm preços comparados aqui. Abra a busca no site de cada uma:"
+        : "Ainda não comparamos preços destas lojas no app. Abra a busca no site de cada uma:",
+    }),
+    el(
+      "div",
+      { class: "store-search__buttons" },
+      stores.map((source) => {
+        const href = safeHref(storeSearchUrl(source, state.data.query));
+        return href
+          ? el("a", {
+              class: `store-button store-button--${source}`,
+              href,
+              target: "_blank",
+              rel: "noopener noreferrer",
+              text: `Buscar ${SOURCES[source].em} ${SOURCES[source].label}`,
+            })
+          : null;
+      }).filter(Boolean),
+    ),
+  ]);
 }
 
 function productCard(p) {
