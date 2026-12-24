@@ -2,7 +2,7 @@
 // As buscas (Edge Function, outro domínio) e as imagens das lojas NÃO são cacheadas.
 // Ao mudar este arquivo, aumente CACHE_VERSION para limpar o cache antigo.
 
-const CACHE_VERSION = "v3";
+const CACHE_VERSION = "v4";
 const CACHE_NAME = `comparai-shell-${CACHE_VERSION}`;
 
 const scope = new URL(self.registration.scope);
@@ -11,6 +11,7 @@ const shellUrl = (path) => new URL(path, scope).href;
 const SHELL = [
   "./",
   "./index.html",
+  "./privacidade.html",
   "./manifest.json",
   "./icons/favicon-32.png",
   "./icons/apple-touch-icon.png",
@@ -56,13 +57,17 @@ self.addEventListener("fetch", (event) => {
   if (request.mode === "navigate") {
     event.respondWith(
       (async () => {
+        // Cada página guarda a própria cópia (a de privacidade não pode sobrescrever o app).
+        const page = url.pathname.endsWith("/privacidade.html") ? "./privacidade.html" : "./index.html";
         try {
           const fresh = await fetch(request);
-          const cache = await caches.open(CACHE_NAME);
-          cache.put(shellUrl("./index.html"), fresh.clone());
+          if (fresh.ok) {
+            const cache = await caches.open(CACHE_NAME);
+            cache.put(shellUrl(page), fresh.clone());
+          }
           return fresh;
         } catch {
-          return (await caches.match(shellUrl("./index.html"))) ?? Response.error();
+          return (await caches.match(shellUrl(page))) ?? Response.error();
         }
       })(),
     );

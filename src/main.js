@@ -1,5 +1,16 @@
 import "./style.css";
 import { ApiError, isApiConfigured, searchProducts } from "./services/api.js";
+import {
+  addRecent,
+  barcodeSupported,
+  clearRecent,
+  getRecent,
+  isIos,
+  isStandalone,
+  removeRecent,
+  scanBarcode,
+  shareSearch,
+} from "./features.js";
 import { SOURCES, formatDateTime, formatPrice, formatTime, safeHref, storeSearchUrl } from "./format.js";
 
 const $ = (id) => document.getElementById(id);
@@ -13,6 +24,14 @@ const metaEl = $("meta");
 const resultsEl = $("results");
 const emptyEl = $("empty");
 const offlineBanner = $("offline-banner");
+const recentEl = $("recent");
+const scanButton = $("scan-button");
+const scanDialog = $("scan-dialog");
+const scanVideo = $("scan-video");
+const scanStatus = $("scan-status");
+const installButton = $("install-button");
+const iosInstall = $("ios-install");
+const toastEl = $("toast");
 
 const state = {
   query: "",
@@ -74,6 +93,7 @@ async function runSearch(rawQuery, { updateUrl = true } = {}) {
 
   try {
     state.data = await searchProducts(query, { signal: controller.signal });
+    addRecent(query);
   } catch (error) {
     if (controller.signal.aborted) return; // outra busca começou
     state.data = null;
@@ -127,10 +147,39 @@ function render() {
   toolbar.hidden = !state.data || state.loading || realProducts().length === 0;
   resultsEl.setAttribute("aria-busy", String(state.loading));
 
+  renderRecent();
   renderFilters();
   renderNotices();
   renderMeta();
   renderResults();
+}
+
+function renderRecent() {
+  const list = getRecent();
+  recentEl.hidden = list.length === 0;
+  if (!list.length) return recentEl.replaceChildren();
+  recentEl.replaceChildren(
+    el("div", { class: "recent__header" }, [
+      el("p", { class: "recent__title", text: "Buscas recentes" }),
+      el("button", { type: "button", class: "link-button", "data-action": "clear-recent", text: "Limpar" }),
+    ]),
+    el(
+      "ul",
+      { class: "recent__list" },
+      list.map((q) =>
+        el("li", { class: "recent__item" }, [
+          el("button", { type: "button", class: "recent__query", "data-recent": q, text: q }),
+          el("button", {
+            type: "button",
+            class: "recent__remove",
+            "data-remove-recent": q,
+            "aria-label": `Remover "${q}" das buscas recentes`,
+            text: "×",
+          }),
+        ])
+      ),
+    ),
+  );
 }
 
 function renderFilters() {
@@ -248,10 +297,14 @@ function renderMeta() {
   }
   const count = visibleProducts().length;
   const when = formatTime(state.data.updatedAt);
-  metaEl.textContent = count
+  const text = count
     ? `${count} ${count === 1 ? "oferta" : "ofertas"} para "${state.data.query}"` +
       (when ? ` · preços consultados às ${when}` : "")
     : `Resultados para "${state.data.query}"`;
+  metaEl.replaceChildren(
+    el("span", { text }),
+    el("button", { type: "button", class: "share-button", "data-action": "share", text: "Compartilhar" }),
+  );
   metaEl.hidden = false;
 }
 
@@ -386,6 +439,89 @@ sortSelect.addEventListener("change", () => {
   render();
 });
 
+recentEl.addEventListener("click", (e) => {
+  const remove = e.target.closest("[data-remove-recent]");
+  if (remove) {
+    removeRecent(remove.dataset.removeRecent);
+    return render();
+  }
+  if (e.target.closest("[data-action='clear-recent']")) {
+    clearRecent();
+    return render();
+  }
+  const item = e.target.closest("[data-recent]");
+  if (item) {
+    input.value = item.dataset.recent;
+    runSearch(item.dataset.recent);
+  }
+});
+
+metaEl.addEventListener("click", async (e) => {
+  if (!e.target.closest("[data-action='share']") || !state.data) return;
+  const url = new URL(location.href);
+  url.search = "";
+  url.hash = "";
+  url.searchParams.set("q", state.data.query);
+  try {
+    const result = await shareSearch(state.data.query, url.href);
+    if (result === "copied") showToast("Link copiado. É só colar onde quiser.");
+  } catch {
+    showToast("Não foi possível compartilhar neste aparelho.");
+  }
+});
+
+// Leitor de código de barras.
+let scanController = null;
+scanButton.addEventListener("click", async () => {
+  scanController?.abort();
+  scanController = new AbortController();
+  const { signal } = scanController;
+  scanStatus.textContent = "Aponte a câmera para o código de barras do produto.";
+  scanDialog.showModal();
+  try {
+    const code = await scanBarcode(scanVideo, signal);
+    if (!code) return;
+    scanDialog.close();
+    if (navigator.vibrate) navigator.vibrate(60);
+    input.value = code;
+    runSearch(code);
+  } catch (error) {
+    scanStatus.textContent =
+      error?.name === "NotAllowedError"
+        ? "Sem permissão para usar a câmera. Libere a câmera nas configurações do navegador."
+        : "Não foi possível abrir a câmera neste aparelho.";
+  }
+});
+$("scan-close").addEventListener("click", () => scanDialog.close());
+scanDialog.addEventListener("close", () => scanController?.abort());
+
+// Instalar o app (Android/computador: evento do navegador; iPhone: instrução).
+let installPrompt = null;
+window.addEventListener("beforeinstallprompt", (e) => {
+  e.preventDefault();
+  installPrompt = e;
+  installButton.hidden = false;
+});
+installButton.addEventListener("click", async () => {
+  if (!installPrompt) return;
+  installPrompt.prompt();
+  await installPrompt.userChoice.catch(() => null);
+  installPrompt = null;
+  installButton.hidden = true;
+});
+window.addEventListener("appinstalled", () => {
+  installButton.hidden = true;
+  showToast("ComparAI instalado na tela inicial.");
+});
+
+let toastTimer;
+function showToast(message) {
+  toastEl.textContent = message;
+  toastEl.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => (toastEl.hidden = true), 3500);
+}
+
 noticesEl.addEventListener("click", (e) => {
   if (e.target.closest("[data-action='retry']")) runSearch(state.query, { updateUrl: false });
 });
@@ -412,6 +548,8 @@ window.addEventListener("offline", updateOnline);
 // ---------------------------------------------------------------------------
 updateOnline();
 sortSelect.value = state.sort;
+barcodeSupported().then((ok) => (scanButton.hidden = !ok));
+iosInstall.hidden = !(isIos() && !isStandalone());
 
 if (!isApiConfigured()) {
   state.error = "O app ainda não está configurado: defina VITE_API_URL no arquivo .env.";
