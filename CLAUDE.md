@@ -2,7 +2,7 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-Public PWA (Vite + vanilla JS, no framework) for comparing prices across Mercado Livre, Amazon, Shopee and AliExpress. The backend is the private sibling repository `../pwa-buscador-backend` (a Supabase Edge Function), which is a separate Git repository.
+Public PWA (GitHub repo `comparaipwa/comparai`; local folder `pwa-buscador-frontend`) built with Vite + vanilla JS, no framework, for comparing prices across Mercado Livre, Amazon, Shopee and AliExpress. The backend is the private sibling repository `../pwa-buscador-backend` (a Supabase Edge Function), which is a separate Git repository.
 
 **This repository is public.** It must only ever know `VITE_API_URL`. Never add a Supabase key (anon or service role), a marketplace credential or a `.env` file. Anything prefixed `VITE_` is shipped to the browser.
 
@@ -10,7 +10,7 @@ Public PWA (Vite + vanilla JS, no framework) for comparing prices across Mercado
 
 - `npm run dev`: dev server on :5173. The service worker is not registered in dev.
 - `npm run build` / `npm run preview`: production build and preview. Use preview to test the service worker and offline behavior.
-- Deploy: push to `main`, and `.github/workflows/pages.yml` publishes to https://comparaipwa.github.io/pwa-buscador-frontend/ using the repo variable `VITE_API_URL`.
+- Deploy: push to `main`, and `.github/workflows/pages.yml` publishes to https://comparaipwa.github.io/comparai/ using the repo variable `VITE_API_URL`.
 - No test runner or linter is set up yet.
 
 ## Architecture
