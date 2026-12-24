@@ -53,6 +53,14 @@ async function runSearch(rawQuery, { updateUrl = true } = {}) {
 
   state.query = query;
   state.loading = true;
+  state.slow = false;
+  clearTimeout(state.slowTimer);
+  state.slowTimer = setTimeout(() => {
+    if (state.controller === controller && state.loading) {
+      state.slow = true;
+      render();
+    }
+  }, 4000);
   state.error = null;
   state.filter = "all";
   render();
@@ -73,7 +81,9 @@ async function runSearch(rawQuery, { updateUrl = true } = {}) {
     console.error(error);
   } finally {
     if (state.controller === controller) {
+      clearTimeout(state.slowTimer);
       state.loading = false;
+      state.slow = false;
       render();
     }
   }
@@ -152,8 +162,20 @@ function renderNotices() {
     );
   }
 
+  if (state.loading && state.slow) {
+    notices.push(
+      el("div", {
+        class: "banner banner--info",
+        text: "Pesquisando as lojas com IA… a primeira busca de um termo pode levar até 40 segundos.",
+      }),
+    );
+  }
+
   if (state.data && !state.loading) {
     const mockNames = [];
+    const aiNames = [];
+    const aiEmpty = [];
+    let aiLimit = false;
     // Ordem fixa das lojas (o jsonb do cache não preserva a ordem das chaves).
     for (const source of Object.keys(SOURCES)) {
       const info = state.data.sources?.[source];
@@ -161,12 +183,35 @@ function renderNotices() {
       const name = SOURCES[source].label;
       if (state.filter !== "all" && state.filter !== source) continue;
       let kind = null;
-      if (info.status === "mock") mockNames.push(name);
+      if (info.status === "mock") {
+        mockNames.push(name);
+        if ((info.message ?? "").startsWith("Limite diário")) aiLimit = true;
+      } else if (info.status === "ai") (info.count > 0 ? aiNames : aiEmpty).push(name);
       else if (info.status === "error" || info.status === "unavailable") kind = info.status;
       else if (info.status === "ok" && info.count === 0) kind = "empty";
       if (!kind) continue;
       const tone = kind === "error" ? "warn" : "info";
       notices.push(el("div", { class: `banner banner--${tone}`, text: STATUS_TEXT[kind](name) }));
+    }
+    const joinNames = (n) => (n.length > 1 ? `${n.slice(0, -1).join(", ")} e ${n.at(-1)}` : n[0]);
+    if (aiNames.length) {
+      notices.push(
+        el("div", {
+          class: "banner banner--warn",
+          text: `${joinNames(aiNames)}: preços encontrados pela IA pesquisando na web. Podem estar desatualizados; confira na loja antes de comprar.`,
+        }),
+      );
+    }
+    if (aiEmpty.length) {
+      notices.push(el("div", { class: "banner banner--info", text: `A IA não encontrou ofertas em ${joinNames(aiEmpty)} para esta busca.` }));
+    }
+    if (aiLimit) {
+      notices.push(
+        el("div", {
+          class: "banner banner--info",
+          text: "O limite diário de pesquisas com IA acabou. Termos já pesquisados hoje continuam funcionando; os novos voltam amanhã.",
+        }),
+      );
     }
     // Lojas sem credenciais viram um único aviso, em vez de um por loja.
     if (mockNames.length > 1) {
@@ -180,6 +225,17 @@ function renderNotices() {
     } else if (mockNames.length === 1) {
       notices.push(el("div", { class: "banner banner--info", text: STATUS_TEXT.mock(mockNames[0]) }));
     }
+  }
+
+  if (state.data?.searchSuggestionsHtml && !state.loading) {
+    notices.push(
+      el("iframe", {
+        class: "search-suggestions",
+        title: "Sugestões de pesquisa do Google",
+        sandbox: "allow-popups allow-popups-to-escape-sandbox",
+        srcdoc: `<base target="_blank">${state.data.searchSuggestionsHtml}`,
+      }),
+    );
   }
 
   noticesEl.replaceChildren(...notices);
@@ -240,18 +296,24 @@ function productCard(p) {
         : el("div", { class: "card__noimg", text: "Sem imagem" }),
       el("span", { class: `badge badge--${p.source}`, text: sourceLabel }),
       p.isMock ? el("span", { class: "badge badge--mock", text: "Exemplo" }) : null,
+      p.viaAi ? el("span", { class: "badge badge--ai", title: "Encontrado pela IA", text: "IA" }) : null,
     ]),
     el("div", { class: "card__body" }, [
       el("h2", { class: "card__title", title: p.title, text: p.title }),
       el("p", { class: "card__price", text: formatPrice(p.price, p.currency) }),
-      el("p", { class: "card__updated", text: `Atualizado em ${formatDateTime(p.updatedAt)}` }),
+      el("p", {
+        class: "card__updated",
+        text: p.viaAi
+          ? `Encontrado pela IA em ${formatDateTime(p.updatedAt)}`
+          : `Atualizado em ${formatDateTime(p.updatedAt)}`,
+      }),
       href
         ? el("a", {
             class: "button",
             href,
             target: "_blank",
             rel: "noopener noreferrer",
-            text: "Ver oferta",
+            text: p.approximate ? "Buscar na loja" : "Ver oferta",
           })
         : el("span", { class: "button button--disabled", text: "Link indisponível" }),
     ]),

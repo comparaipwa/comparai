@@ -2,7 +2,8 @@
 // (URL pública da Edge Function search-products). Nenhuma chave aqui.
 
 const API_URL = (import.meta.env.VITE_API_URL ?? "").trim();
-const REQUEST_TIMEOUT_MS = 20_000;
+// A pesquisa com IA de um termo novo pode levar ~40 s.
+const REQUEST_TIMEOUT_MS = 60_000;
 
 export class ApiError extends Error {
   constructor(message, { status = 0, cause } = {}) {
